@@ -51,3 +51,9 @@ yarn-error.log*
 # workbuddy workspace metadata (not part of the repo)
 /.workbuddy/
 /.openai/
+
+/.desktop-stage/
+/desktop-dist/
+
+# Local visual audit browser profiles and generated gate output
+/.taste-skill/

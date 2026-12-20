@@ -1,5 +1,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./agent-workspace.css";
+import "./figma-ui.css";
+import "./taste-ui.css";
 
 export const metadata: Metadata = {
   title: "MOOCER",

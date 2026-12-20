@@ -1,0 +1,16 @@
+import {chromium} from 'playwright';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+const base='http://127.0.0.1:3010',browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'}),errors=[];
+try{
+ const page=await browser.newPage({viewport:{width:1512,height:982}});page.on('pageerror',e=>errors.push(e.message));await page.goto(`${base}/?project=agent-real-demo&mode=chat`,{waitUntil:'networkidle'});
+ const input=page.getByRole('textbox',{name:'给 AI 助手的要求'}),work=page.locator('.project-workspace'),panel=page.locator('.agent-workbench');await panel.waitFor();await page.locator('.agent-artifact-card').first().waitFor({timeout:45000});assert.equal(await work.isVisible(),false);assert.ok((await panel.boundingBox()).width>1400);
+ await input.fill('切换模式时保留这段草稿');const history=await page.getByRole('combobox',{name:'历史对话'}).inputValue();
+ await page.screenshot({path:'outputs/workspace-chatbot.png',fullPage:true});
+ await page.getByRole('button',{name:'打开慕课预览产物',exact:true}).last().click();await work.waitFor();assert.equal(await page.getByRole('button',{name:'Copilot',exact:true}).getAttribute('aria-pressed'),'true');assert.ok((await panel.boundingBox()).width<(await work.boundingBox()).width);assert.equal(await input.inputValue(),'切换模式时保留这段草稿');assert.equal(await page.getByRole('combobox',{name:'历史对话'}).inputValue(),history);assert.equal(await page.getByRole('navigation',{name:'课程制作阶段'}).getByRole('button').count(),3);
+ await page.screenshot({path:'outputs/workspace-copilot.png',fullPage:true});await page.getByRole('button',{name:'关闭产物，返回聊天'}).click();assert.equal(await work.isVisible(),false);assert.equal(await input.inputValue(),'切换模式时保留这段草稿');
+ await page.getByRole('button',{name:'Copilot',exact:true}).click();await page.reload({waitUntil:'networkidle'});assert.equal(await work.isVisible(),false); // explicit mode=chat takes priority
+ await page.goto(`${base}/?project=agent-real-demo`,{waitUntil:'networkidle'});await work.waitFor();await page.getByRole('button',{name:'Chatbot',exact:true}).click();await page.setViewportSize({width:390,height:844});assert.equal(await panel.isVisible(),true);assert.equal(await page.getByRole('button',{name:'展开 AI 助手'}).isVisible(),false);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ await page.getByRole('button',{name:'打开教案解析产物',exact:true}).last().click();await work.waitFor();assert.equal(await panel.isVisible(),false);await page.getByRole('button',{name:'展开 AI 助手'}).click();assert.equal(await panel.isVisible(),true);await page.getByRole('button',{name:'Chatbot',exact:true}).click();await input.fill('手机也保留草稿');await page.screenshot({path:'outputs/workspace-chatbot-mobile.png',fullPage:true});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);assert.deepEqual(errors,[]);
+ const result={chatbot:true,copilot:true,cardOpensArtifact:true,threeArtifacts:true,draftPreserved:true,historyPreserved:true,mobile:true,noOverflow:true};await fs.writeFile('outputs/workspace-modes-verification.json',JSON.stringify(result,null,2));console.log(result);
+}finally{await browser.close();}

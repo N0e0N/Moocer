@@ -1,0 +1,45 @@
+appId: cn.moocer.desktop
+productName: MOOCER
+electronVersion: 45.1.0
+electronDist: node_modules/electron/dist
+directories:
+  app: desktop/shell
+  output: desktop-dist
+files:
+  - main.mjs
+  - state.mjs
+  - preload.cjs
+  - package.json
+afterPack: scripts/desktop/after-pack.cjs
+extraResources:
+  - from: .desktop-stage/bin
+    to: bin
+  - from: .desktop-stage/browser
+    to: browser
+  - from: .desktop-stage/runtime-manifest.json
+    to: runtime-manifest.json
+asar: false
+npmRebuild: false
+mac:
+  category: public.app-category.education
+  icon: desktop/assets/icon.icns
+  identity: null
+  target:
+    - target: dir
+      arch: arm64
+    - target: dmg
+      arch: arm64
+  extendInfo:
+    NSMicrophoneUsageDescription: 录制课程口播时需要使用麦克风。
+    NSDocumentsFolderUsageDescription: 导入课件和保存课程产物时需要访问所选文件。
+dmg:
+  title: MOOCER
+  contents:
+    - x: 130
+      y: 150
+      type: file
+    - x: 410
+      y: 150
+      type: link
+      path: /Applications
+artifactName: MOOCER-${version}-${arch}.${ext}

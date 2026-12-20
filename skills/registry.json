@@ -1,0 +1,180 @@
+{
+  "version": 2,
+  "skills": [
+    {
+      "id": "moocer-course-agent",
+      "name": "MOOCER 产品操作",
+      "description": "产物目录、数据规则、工具选择和审阅流程。",
+      "required": true,
+      "category": "product",
+      "stages": [
+        "analysis",
+        "preview",
+        "final"
+      ],
+      "file": "skills/moocer-course-agent/SKILL.md",
+      "references": [],
+      "tools": [
+        "product_describe",
+        "artifact_read",
+        "artifact_select",
+        "course_context",
+        "course_pages",
+        "product_activity",
+        "skill_read"
+      ]
+    },
+    {
+      "id": "course-planning",
+      "name": "课程规划",
+      "description": "从课纲与课件建立章节和逐页教学方向。",
+      "category": "workflow",
+      "stages": [
+        "analysis"
+      ],
+      "file": "skills/course-planning/SKILL.md",
+      "references": [
+        {
+          "id": "plan-system",
+          "file": "prompts/course-voice-plan.system.md"
+        },
+        {
+          "id": "plan-input",
+          "file": "prompts/course-voice-plan.user.md"
+        }
+      ],
+      "tools": [
+        "course_propose_plan",
+        "course_propose_settings"
+      ]
+    },
+    {
+      "id": "course-narration",
+      "name": "口播创作",
+      "description": "按真实课件撰写、口语化改写和逐页优化。",
+      "category": "workflow",
+      "stages": [
+        "preview"
+      ],
+      "file": "skills/course-narration/SKILL.md",
+      "references": [
+        {
+          "id": "script-system",
+          "file": "prompts/course-voice-script.system.md"
+        },
+        {
+          "id": "script-input",
+          "file": "prompts/course-voice-batch.user.md"
+        },
+        {
+          "id": "oralize-system",
+          "file": "prompts/course-voice-oralize.system.md"
+        },
+        {
+          "id": "revision-system",
+          "file": "prompts/course-voice-revise.system.md"
+        },
+        {
+          "id": "voice-style-example",
+          "file": "resources/voice-script-cases/第02章_AI工具应用基础.txt"
+        }
+      ],
+      "tools": [
+        "course_propose_revision"
+      ]
+    },
+    {
+      "id": "course-revision",
+      "name": "范围与修改审阅",
+      "description": "解析章节、页码和语义范围，保持事实与时长。",
+      "category": "workflow",
+      "stages": [
+        "analysis",
+        "preview"
+      ],
+      "file": "skills/course-revision/SKILL.md",
+      "references": [
+        {
+          "id": "scope-system",
+          "file": "prompts/course-revision-scope.system.md"
+        },
+        {
+          "id": "revision-contract",
+          "file": "prompts/course-revision.system.md"
+        }
+      ],
+      "tools": [
+        "course_propose_revision",
+        "course_propose_plan"
+      ]
+    },
+    {
+      "id": "course-production",
+      "name": "配音与成片",
+      "description": "检查产物依赖，申请配音和导出，跟踪真实任务。",
+      "category": "workflow",
+      "stages": [
+        "preview",
+        "final"
+      ],
+      "file": "skills/course-production/SKILL.md",
+      "references": [],
+      "tools": [
+        "course_request_job",
+        "course_job_status",
+        "course_cancel_job"
+      ]
+    },
+    {
+      "id": "agentic",
+      "name": "Agentic 界面设计",
+      "description": "前端开发时的界面规范；不负责课程创作。",
+      "category": "design",
+      "stages": [],
+      "file": "skills/agentic/SKILL.md",
+      "references": [
+        {
+          "id": "design-guide",
+          "file": "skills/agentic/DESIGN.md"
+        }
+      ],
+      "tools": []
+    },
+    {
+      "id": "design-taste-frontend",
+      "name": "Taste 前端设计",
+      "description": "优化界面排版、视觉层级、控件一致性与交互反馈；仅供前端开发使用。",
+      "category": "design",
+      "stages": [],
+      "file": "skills/design-taste-frontend/SKILL.md",
+      "references": [
+        {
+          "id": "taste-system",
+          "file": "skills/design-taste-frontend/references/system.md"
+        },
+        {
+          "id": "taste-motion",
+          "file": "skills/design-taste-frontend/references/motion.md"
+        }
+      ],
+      "tools": []
+    },
+    {
+      "id": "un-design",
+      "name": "Un-design 界面精简",
+      "description": "用布局表达关系，删除重复说明，保留限制和操作后果。",
+      "category": "design",
+      "stages": [],
+      "file": "skills/un-design/SKILL.md",
+      "references": [],
+      "tools": []
+    }
+  ],
+  "defaultEnabled": [
+    "moocer-course-agent",
+    "course-planning",
+    "course-narration",
+    "course-revision",
+    "course-production"
+  ]
+}

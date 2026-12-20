@@ -5,7 +5,7 @@ const {chromium}=require("playwright");
 
 (async()=>{
   const ids=process.argv.slice(2); if(!ids.length)throw new Error("Provide project IDs");
-  const browser=await chromium.launch({headless:true});
+  const browser=await chromium.launch({headless:true,...(process.env.MOOCER_CHROMIUM_PATH?{executablePath:process.env.MOOCER_CHROMIUM_PATH}:{})});
   for(const id of ids){
     const dir=path.resolve("data/projects",id),project=JSON.parse(fs.readFileSync(path.join(dir,"project.json"),"utf8")),output=path.join(dir,"thumbnails");
     fs.mkdirSync(output,{recursive:true}); const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});

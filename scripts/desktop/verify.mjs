@@ -1,0 +1,40 @@
+import {_electron as electron} from 'playwright';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+const repo=process.cwd(),profile=await fs.mkdtemp(path.join(os.tmpdir(),'moocer-native-')),packaged=process.env.MOOCER_TEST_APP;
+const env={...process.env,MOOCER_DESKTOP_PROFILE:profile,MOOCER_IMPORT_FROM:repo,PATH:'/usr/bin:/bin'};delete env.ELECTRON_RUN_AS_NODE;
+const application=await electron.launch({executablePath:packaged||path.join(repo,'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),args:packaged?[]:[path.join(repo,'desktop/shell')],env,cwd:os.tmpdir(),timeout:90000});let origin;
+try{
+ const page=await application.firstWindow({timeout:60000});await page.waitForLoadState('networkidle');origin=new URL(page.url()).origin;
+ const uploadStyle=await page.locator('.home-chat-create').evaluate(el=>({border:getComputedStyle(el).borderTopStyle,shadow:getComputedStyle(el).boxShadow}));assert.equal(uploadStyle.border,'dashed');assert.equal(uploadStyle.shadow,'none');
+ await page.screenshot({path:'outputs/figma-home-implementation.png',animations:'disabled'});
+ const native=await page.evaluate(async()=>({require:typeof window.require,process:typeof window.process,info:await window.moocerDesktop.info()}));assert.equal(native.require,'undefined');assert.equal(native.process,'undefined');assert.equal(native.info.packaged,!!packaged);assert.equal(native.info.dataDirectory,path.join(profile,'data'));
+ assert.equal((await fetch(`${origin}/api/projects/list`)).status,403);
+ const courses=await page.evaluate(async()=>await(await fetch('/api/projects/list')).json());assert.ok(courses.length>0);assert.ok(await fs.stat(path.join(profile,'data/projects/agent-real-demo/project.json')));
+ await page.goto(`${origin}/?project=agent-real-demo&mode=chat`,{waitUntil:'networkidle'});await page.locator('.agent-conversation').waitFor();assert.equal(await page.locator('.agent-artifact-card').count(),0,'旧的全量快照不应当冒充本轮结果');
+ // Seed one explicit result in the disposable profile to verify result-card interaction.
+ const chatFolder=path.join(profile,'data/projects/agent-real-demo/agent-chats'),chatFiles=await fs.readdir(chatFolder);let seeded=false;
+ for(const filename of chatFiles.filter(n=>n.endsWith('.json'))){const file=path.join(chatFolder,filename),chat=JSON.parse(await fs.readFile(file,'utf8'));const message=chat.messages.find(m=>m.artifacts?.some(a=>a.artifact==='preview'&&a.status!=='empty'));if(!message)continue;chat.messages=[{role:'assistant',text:'口播已更新。',artifactDelivery:'result',artifacts:message.artifacts.filter(a=>a.artifact==='preview'&&a.status!=='empty')}];chat.updatedAt=new Date().toISOString();await fs.writeFile(file,JSON.stringify(chat));seeded=true;break;}assert.ok(seeded);
+ await page.reload({waitUntil:'networkidle'});await page.locator('.agent-artifact-card').first().waitFor({timeout:45000});assert.equal(await page.locator('.agent-artifact-card').count(),1);assert.equal(await page.locator('.agent-artifact-open small').count(),0);
+ await page.getByRole('button',{name:'对话',exact:true}).click();await page.getByRole('button',{name:'新建对话',exact:true}).click();assert.equal(await page.locator('.agent-artifact-card').count(),0);await page.screenshot({path:'outputs/desktop-clean-chat.png'});
+ await page.locator('select[aria-label="历史对话"]').selectOption({index:1});await page.locator('.agent-artifact-card').first().waitFor();assert.equal(await page.locator('.project-workspace').isVisible(),false);
+ await page.getByRole('button',{name:'打开慕课预览产物',exact:true}).last().click();await page.locator('.project-workspace').waitFor();assert.equal(await page.getByRole('button',{name:'工作区',exact:true}).getAttribute('aria-pressed'),'true');
+
+ await page.locator('.design-panel').waitFor({state:'hidden'});await page.locator('.production-content').evaluate(el=>el.scrollTop=0);
+ await page.screenshot({animations:'disabled',path:packaged?'outputs/desktop-packaged.png':'outputs/desktop-native.png',fullPage:true});
+ const layout=await page.evaluate(()=>{const area=document.querySelector('.production-content').getBoundingClientRect(),canvas=document.querySelector('.deck-canvas').getBoundingClientRect(),strip=document.querySelector('.thumbnail-timeline').getBoundingClientRect();return {area:{top:area.top,bottom:area.bottom},canvas:{top:canvas.top,bottom:canvas.bottom},strip:{top:strip.top,bottom:strip.bottom}};});assert.ok(layout.canvas.top>=layout.area.top-2&&layout.strip.bottom<=layout.area.bottom+2,JSON.stringify(layout));
+ const icons=await page.locator('.design-icon img:visible').evaluateAll(images=>images.map(img=>({src:img.getAttribute('src'),loaded:img.complete&&img.naturalWidth>0,width:img.getBoundingClientRect().width,natural:img.naturalWidth})));assert.ok(icons.every(i=>i.loaded&&i.width===i.natural),JSON.stringify(icons));
+ await page.getByRole('button',{name:'更多操作',exact:true}).click();await page.getByRole('button',{name:'管理 Skill',exact:true}).click();await page.getByRole('dialog',{name:'Skill 配置'}).waitFor();await page.locator('.skill-item').first().waitFor();assert.equal(await page.locator('.skill-group').count(),2);await page.screenshot({path:'outputs/figma-skills-implementation.png',animations:'disabled'});await page.getByRole('button',{name:'关闭 Skill 配置',exact:true}).click();
+ await application.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1024,768));await page.screenshot({path:'outputs/figma-narrow-implementation.png',animations:'disabled'});assert.ok(await page.locator('.script-panel').isVisible());await application.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setSize(1440,960));
+ await page.getByRole('button',{name:'关闭产物，返回聊天'}).click();assert.equal(await page.locator('.project-workspace').isVisible(),false);
+ // A real file import exercises the packaged Node and Chromium renderer, without an AI call.
+ await page.getByRole('button',{name:'课程列表',exact:true}).click();
+ const html=path.join(profile,'native-test.html');await fs.writeFile(html,'<!doctype html><meta charset="utf-8"><section><h1>桌面导入验收</h1><p>验证内置运行时渲染课程页面。</p></section>');
+ await page.locator('input[type=file]').first().setInputFiles(html);await page.getByRole('button',{name:'开始解析课程',exact:true}).click();await page.locator('.agent-workbench').waitFor({timeout:60000});
+ const imported=await page.evaluate(async()=>await(await fetch('/api/projects/list')).json());const own=imported.find(p=>p.title==='桌面导入验收');assert.ok(own);const thumb=await fs.stat(path.join(profile,'data/projects',own.id,'thumbnails/slide-01.jpg'));assert.ok(thumb.size>1000);
+ const video=await page.evaluate(async()=>{const r=await fetch('/api/projects/agent-protocol-demo/video',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:'batches',startPage:2,endPage:2,batchSize:1})});return {status:r.status,body:await r.json()};});assert.equal(video.status,200,JSON.stringify(video.body));const videoFiles=await fs.readdir(path.join(profile,'data/projects/agent-protocol-demo/exports'));assert.ok(videoFiles.length>0);
+ const menu=await application.evaluate(({Menu})=>Menu.getApplicationMenu().items.map(i=>i.label));assert.ok(menu.includes('文件'));assert.ok(menu.includes('编辑'));
+ const evidence={packaged:!!packaged,nativeElectronWindow:true,bundledNode:true,bundledChromium:true,privateBackend:true,separateUserData:true,coursesImported: courses.length,nativeFileImport:true,bundledVideoExport:true,twoModes:true,nodeIntegration:false,sourceDirectoryNotRuntime:true};await fs.writeFile(packaged?'outputs/desktop-packaged-verification.json':'outputs/desktop-native-verification.json',JSON.stringify(evidence,null,2));console.log(evidence);
+}finally{await application.close();let stopped=false;for(let i=0;i<15;i++){try{await fetch(`${origin}/api/desktop/health`,{signal:AbortSignal.timeout(300)});}catch{stopped=true;break;}await new Promise(r=>setTimeout(r,100));}assert.ok(stopped,'桌面退出后内置服务仍在运行');await fs.rm(profile,{recursive:true,force:true});}

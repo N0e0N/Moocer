@@ -1,10 +1,3 @@
 import { NextResponse } from "next/server";
-import { optimizeSlideNarration } from "@/lib/agent";
-import { getProject,publicProject,saveProject,saveWorkflowArtifacts } from "@/lib/store";
-
 export const runtime="nodejs";
-export const maxDuration=300;
-export async function POST(request:Request,{params}:{params:Promise<{id:string}>}){
-  try{const {id}=await params,body=await request.json(),project=await getProject(id);await optimizeSlideNarration(project,Number(body.page),String(body.intent||""));await saveProject(project);await saveWorkflowArtifacts(project);return NextResponse.json(publicProject(project))}
-  catch(error){return NextResponse.json({error:error instanceof Error?error.message:"口播优化失败"},{status:500})}
-}
+export async function POST(){return NextResponse.json({error:"该内置模型入口已停用。请在左侧对话中使用已配置的 Agent Skill。",code:"USE_AGENT_SKILLS",replacement:"/api/projects/:id/agent"},{status:410});}

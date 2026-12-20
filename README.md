@@ -33,7 +33,7 @@ MOOCER 是一个面向课程创作者的本地优先慕课制作工具。上传�
 - FFmpeg 与 FFprobe
 - Poppler（PDF 缩略图需要）
 - Chromium（Playwright 会按需安装）
-- 可用的 LLM 和语音生成服务
+- 已登录的外部 Agent 或可用的 LLM 服务；配音另需语音生成服务
 
 macOS 可通过 Homebrew 安装媒体依赖：
 
@@ -61,6 +61,7 @@ npm run dev
 VOLCENGINE_API_KEY=
 VOLCENGINE_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
 VOLCENGINE_LLM_MODEL=
+VOLCENGINE_REVISION_MODEL=doubao-seed-2-1-turbo-260628
 VOLCENGINE_NARRATION_MODEL=
 VOLCENGINE_THINKING=enabled
 
@@ -77,6 +78,7 @@ VOICE_SCRIPT_CASES_DIR=resources/voice-script-cases
 | `VOLCENGINE_API_KEY` | LLM 服务密钥 |
 | `VOLCENGINE_BASE_URL` | OpenAI 兼容接口地址 |
 | `VOLCENGINE_LLM_MODEL` | 课程规划与口播初稿模型 |
+| `VOLCENGINE_REVISION_MODEL` | 课程修改 Agent，必须使用豆包 2.1 Turbo；留空时复用上项 |
 | `VOLCENGINE_NARRATION_MODEL` | 口语化改写与单页优化模型 |
 | `VOLCENGINE_THINKING` | 是否启用模型思考模式 |
 | `VOLCENGINE_AUDIO_API_KEY` | 语音服务密钥 |
@@ -173,3 +175,48 @@ npm run start
 ## License
 
 发布前请根据你的开源计划补充许可证；未提供许可证时，默认不授予复制、修改或分发权利。
+
+## 外部 Agent 与产物工作区（v2）
+
+左侧是外部 Agent 聊天，右侧是三个真实产物：教案解析、慕课预览、成片。阶段切换在右侧顶部；预览的配音和导出在下方缩略图工具栏。上传新课程只解析文件，口播按钮会填入 AI 助手草稿，不再自动调用内置模型。
+
+- **Codex（ACP）**：默认通过项目依赖 `@agentclientprotocol/codex-acp` 接入，使用本机已登录 CLI。自动检测 PATH 与 macOS ChatGPT 桌面附带版本，也可通过 `MOOCER_CODEX_COMMAND` 指定完整可执行文件路径。账号模型与推理选项来自真实接口。
+- **ACP v1**：配置 `MOOCER_ACP_COMMAND`（可执行文件）、`MOOCER_ACP_ARGS`（JSON 参数数组）、`MOOCER_ACP_NAME`（显示名）。具体参数以目标 Agent 的官方说明为准。更改环境变量后重启应用。
+- **WorkBuddy**：需要先核实对应版本或适配器的 ACP stdio 入口；安装桌面应用不等于已经兼容，尚未进行其真实客户端验收。
+
+宿主为每个课程和提供方生成标准接入工作目录，包含 `START-HERE.md`、`product.json` 和启用的 `.agents/skills`。MCP 的 `product_describe` 统一提供产物、数据版本、工具和 Skill 清单。所有受支持 Agent 使用同一套13个工具，不维护各家专用课程逻辑。
+
+### Skill 配置
+
+左侧书本按钮可以配置所有 Agent 的默认 Skill，或为 Codex / ACP 单独覆盖。产品操作、课程规划、口播创作、范围审阅、配音成片与 Agentic 界面规范都集中登记于 `skills/registry.json`；原 `prompts/` 作为有名称的参考资料复用。必需的产品操作规则始终启用，关闭的 Skill 不会被注入或允许读取。下次发送时刷新配置。
+
+### 数据与任务
+
+课程数据迁移为 `schemaVersion=2`。`project.json` 是正式数据，`artifacts.json` 是可重建的产物索引。旧项目首次读取时自动迁移，已有内容与媒体保留。口播记录其依赖的规划摘要；成片记录源预览哈希，上游变化后明确标记过期。
+
+Agent 可以读取与选择右侧产物，提交规划、口播和设置提案，以及申请配音 / 导出任务。内容提案和媒体请求均由用户在界面确认。媒体任务持久化进度、错误和输出；取消或中断不会被当成成功。TTS 仍使用原有语音服务配置。
+
+完整工具清单、目录关系与接入边界见 [Agent 接入契约](docs/agent-integration.md)。新接口面向本机同源、单用户使用；旧课程 API 仍需额外鉴权才能用于公网多人服务。
+
+### 示例和验证
+
+```bash
+node scripts/agent/create-preview.mjs
+npm run dev -- --hostname 127.0.0.1 --port 3010
+```
+
+访问 `http://127.0.0.1:3010/?project=agent-preview-demo`。示例创建脚本会重建这个明确标注的同名示例，不应当用作真实课程存储。
+
+先备份数据，再运行 `node --import tsx scripts/agent/migrate-product.mjs` 可迁移全部现有课程并输出 `outputs/product-migration.json`。`npm test` 验证迁移、依赖过期、Skill 配置、提案/任务确认、MCP、Codex/ACP 协议和取消行为。
+
+独立的 Codex 协议模拟器只位于 `tests/fixtures/`。UI 模拟验收结果写入 `outputs/product-flow-verification.json`，明确区分模拟模型、本地测试音频与真实 FFmpeg 导出。真实 Codex 验收脚本为 `scripts/agent/verify-real-product.mjs`，会调用你已有账号的真实模型。
+
+### Skill 驱动的产物会话
+
+左侧持续 Codex/ACP 会话统一操作右侧三个必要产物：教案解析、慕课预览、成片。助手消息包含可打开、可引用继续修改的版本卡片；修改与媒体执行通过确认卡生效。Skill 注册表集中登记所有制作工作流及工具，旧内置模型生成/优化入口已停用。详见 [Agent 接入契约](docs/agent-integration.md)。
+
+### WorkBuddy / CodeBuddy ACP
+
+Agent 设置可选 WorkBuddy。默认使用项目依赖固定的官方 `@tencent-ai/codebuddy-code@2.178.1`，通过 `--acp` 连接。首次在设置中点击“登录 WorkBuddy / CodeBuddy”，完成官方网页登录后自动检测。WorkBuddy 桌面版的安装/登录不等于独立 CLI 已登录，不复制桌面令牌。
+
+可选设置 `MOOCER_WORKBUDDY_COMMAND` 和 JSON 数组 `MOOCER_WORKBUDDY_ARGS` 指向已安装的独立 CLI；`MOOCER_WORKBUDDY_REGION=internal` 对应中国版。WorkBuddy 可单独配置 Skill，支持本地连续会话、相同三个产物及提案/制作任务契约。官方接入依据：https://www.workbuddy.ai/docs/zh/cli/acp 。

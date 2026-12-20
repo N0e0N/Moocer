@@ -1,7 +1,7 @@
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { synthesize,type VoiceOptions } from "@/lib/media";
-import { projectDir } from "@/lib/store";
+import { getProject,projectDir,saveProject } from "@/lib/store";
 export const runtime="nodejs";
 export const maxDuration=300;
 
@@ -17,6 +17,8 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
     const output=path.join(audioDirectory,`${sampleId}.mp3`);
     await synthesize(text,output,undefined,{role:body.role,speakerId:body.speakerId,speechRate:body.speechRate,pitchRate:body.pitchRate,loudnessRate:body.loudnessRate});
     const url=`/api/files/${id}/design-preview/${sampleId}.mp3?v=${Date.now()}`;
+    const project=await getProject(id);
+    if(project.design){project.design.preview={...(project.design.preview||{}),[sampleId]:url};project.design.updatedAt=new Date().toISOString();await saveProject(project)}
     return NextResponse.json({url});
   }catch(error){
     return NextResponse.json({error:error instanceof Error?error.message:"试听生成失败"},{status:500});

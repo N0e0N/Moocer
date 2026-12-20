@@ -1,19 +1,23 @@
+import {dataPath,dataHome} from "./runtime-paths";
 import fs from "node:fs/promises";
+import crypto from "node:crypto";
 import path from "node:path";
 import type { Project } from "./types";
 import { probe } from "./media";
+import { artifactManifest,migrateProduct,narrationIsOutdated } from "./product/artifacts";
+import { fingerprint } from "./external-agent/contracts";
 
-const root=path.resolve(process.cwd(),"data/projects");
+const root=dataPath("projects");
 export async function projectDir(id:string){ const dir=path.join(root,id); await fs.mkdir(dir,{recursive:true}); return dir; }
-const toStoredPath=(value:string|undefined)=>value&&path.isAbsolute(value)?path.relative(process.cwd(),value):value;
-const toRuntimePath=(value:string|undefined)=>value&&!path.isAbsolute(value)?path.resolve(/* turbopackIgnore: true */ process.cwd(),value):value;
+const toStoredPath=(value:string|undefined)=>value&&path.isAbsolute(value)?path.relative(dataHome(),value):value;
+const toRuntimePath=(value:string|undefined)=>value&&!path.isAbsolute(value)?path.resolve(/* turbopackIgnore: true */ dataHome(),value):value;
 function storedProject(project:Project):Project{
   return {
     ...project,
     sourcePath:toStoredPath(project.sourcePath)!,
     outlinePath:toStoredPath(project.outlinePath)!,
     videoPath:toStoredPath(project.videoPath),
-    videoVersions:project.videoVersions?.map(version=>({...version,path:toStoredPath(version.path)})),
+    videoVersions:project.videoVersions?.map(version=>({...version,path:toStoredPath(version.path),batches:version.batches?.map(batch=>({...batch,path:toStoredPath(batch.path)}))||[]})),
     slides:project.slides.map(slide=>({...slide,audioPath:toStoredPath(slide.audioPath),aiAudioPath:toStoredPath(slide.aiAudioPath),recordingAudioPath:toStoredPath(slide.recordingAudioPath),recordingOriginalPath:toStoredPath(slide.recordingOriginalPath)})),
     mediaManifest:project.mediaManifest?{...project.mediaManifest,source:toStoredPath(project.mediaManifest.source)!}:undefined
   };
@@ -22,12 +26,12 @@ function runtimeProject(project:Project):Project{
   project.sourcePath=toRuntimePath(project.sourcePath)!;
   project.outlinePath=toRuntimePath(project.outlinePath)!;
   project.videoPath=toRuntimePath(project.videoPath);
-  if(project.videoVersions)project.videoVersions=project.videoVersions.map(version=>({...version,path:toRuntimePath(version.path)}));
+  if(project.videoVersions)project.videoVersions=project.videoVersions.map(version=>{const batches=version.batches?.length?version.batches.map(batch=>({...batch,path:toRuntimePath(batch.path)})):version.url?[{id:`${version.id}-b01`,url:version.url,path:toRuntimePath(version.path),batch:1,startPage:version.startPage,endPage:version.endPage,durationSeconds:version.durationSeconds}]:[];return {...version,batchSize:version.batchSize||Math.max(1,version.endPage-version.startPage+1),concurrency:version.concurrency||1,path:toRuntimePath(version.path),batches}});
   for(const slide of project.slides){slide.audioPath=toRuntimePath(slide.audioPath);slide.aiAudioPath=toRuntimePath(slide.aiAudioPath);slide.recordingAudioPath=toRuntimePath(slide.recordingAudioPath);slide.recordingOriginalPath=toRuntimePath(slide.recordingOriginalPath)}
   if(project.mediaManifest)project.mediaManifest.source=toRuntimePath(project.mediaManifest.source)!;
   return project;
 }
-export async function saveProject(project:Project){ const dir=await projectDir(project.id); await fs.writeFile(path.join(dir,"project.json"),JSON.stringify(storedProject(project),null,2),"utf8"); return project; }
+export async function saveProject(project:Project){ migrateProduct(project); const dir=await projectDir(project.id); const file=path.join(dir,"project.json"),temporary=path.join(dir,`project-${crypto.randomUUID()}.tmp`); await fs.writeFile(temporary,JSON.stringify(storedProject(project),null,2),"utf8"); await fs.rename(temporary,file); const index=path.join(dir,"artifacts.json"),indexTemp=`${index}.${crypto.randomUUID()}.tmp`;await fs.writeFile(indexTemp,JSON.stringify(artifactManifest(project),null,2));await fs.rename(indexTemp,index); return project; }
 export async function saveWorkflowArtifacts(project:Project){
   const dir=await projectDir(project.id);
   const portable=storedProject(project);
@@ -55,7 +59,7 @@ async function migrateProjectPaths(project:Project){
   project.sourcePath=update(project.sourcePath)!;
   project.outlinePath=update(project.outlinePath)!;
   project.videoPath=update(project.videoPath);
-  if(project.videoVersions)project.videoVersions=project.videoVersions.map(version=>({...version,path:update(version.path)}));
+  if(project.videoVersions)project.videoVersions=project.videoVersions.map(version=>({...version,path:update(version.path),batches:version.batches?.map(batch=>({...batch,path:update(batch.path)}))||[]}));
   for(const slide of project.slides){
     slide.audioPath=update(slide.audioPath);
     slide.aiAudioPath=update(slide.aiAudioPath);
@@ -79,9 +83,11 @@ async function migrateProjectPaths(project:Project){
 
 export async function getProject(id:string){
   const stored=JSON.parse(await fs.readFile(path.join(root,id,"project.json"),"utf8")) as Project;
-  const hadAbsolutePaths=[stored.sourcePath,stored.outlinePath,stored.videoPath,...(stored.videoVersions||[]).map(version=>version.path),stored.mediaManifest?.source,...stored.slides.flatMap(slide=>[slide.audioPath,slide.aiAudioPath,slide.recordingAudioPath,slide.recordingOriginalPath])].some(value=>value&&path.isAbsolute(value));
+  const hadAbsolutePaths=[stored.sourcePath,stored.outlinePath,stored.videoPath,...(stored.videoVersions||[]).flatMap(version=>[version.path,...(version.batches||[]).map(batch=>batch.path)]),stored.mediaManifest?.source,...stored.slides.flatMap(slide=>[slide.audioPath,slide.aiAudioPath,slide.recordingAudioPath,slide.recordingOriginalPath])].some(value=>value&&path.isAbsolute(value));
   const project=runtimeProject(stored);
-  if(await migrateProjectPaths(project)||hadAbsolutePaths)await saveProject(project);
+  const oldFingerprint=fingerprint(project),migrated=migrateProduct(project);
+  if(migrated){if(project.pendingRevision?.baseFingerprint===oldFingerprint)project.pendingRevision.baseFingerprint=fingerprint(project);if(project.pendingAgentPlan?.baseFingerprint===oldFingerprint)project.pendingAgentPlan.baseFingerprint=fingerprint(project);}
+  if(await migrateProjectPaths(project)||hadAbsolutePaths||migrated)await saveProject(project);
   return project;
 }
 export async function listProjects(){
@@ -89,4 +95,4 @@ export async function listProjects(){
   for(const entry of entries){if(!entry.isDirectory())continue;try{projects.push(await getProject(entry.name))}catch{continue}}
   return projects.sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
 }
-export function publicProject(project:Project){ return {...project,sourceFile:project.sourceFile||path.basename(project.sourcePath),sourcePath:undefined,outlinePath:undefined,videoPath:undefined,videoVersions:project.videoVersions?.map(version=>({...version,path:undefined})),slides:project.slides.map(s=>({...s,audioPath:undefined,aiAudioPath:undefined,recordingAudioPath:undefined,recordingOriginalPath:undefined}))}; }
+export function publicProject(project:Project){ return {...project,artifactSummary:artifactManifest(project).artifacts.map(({content,...artifact})=>({...artifact,contentAvailable:!!content})),sourceFile:project.sourceFile||path.basename(project.sourcePath),sourcePath:undefined,outlinePath:undefined,videoPath:undefined,videoVersions:project.videoVersions?.map(version=>({...version,path:undefined,batches:(version.batches||[]).map(batch=>({...batch,path:undefined}))})),courseStates:project.courseStates?.map(state=>{const copy={...state};delete copy.snapshotFile;return copy}),slides:project.slides.map(s=>({...s,narrationOutdated:narrationIsOutdated(project,s.page),audioPath:undefined,aiAudioPath:undefined,recordingAudioPath:undefined,recordingOriginalPath:undefined}))}; }

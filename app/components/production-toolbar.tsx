@@ -1,0 +1,32 @@
+"use client";
+
+import DesignIcon from "./design-icon";
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { CaretDown, Check, FilmSlate, SpinnerGap, Stack, X } from "@phosphor-icons/react";
+
+type Stage="解析与规划"|"慕课预览"|"成片";
+type Version={id:string;startPage:number;endPage:number;batches:unknown[]};
+type Props={artifacts?:Array<{id:string;status:string;revision:string}>;actionsTarget?:HTMLElement|null;stage:Stage;busy:boolean;busyLabel:string;progress:{percent:number;currentPage?:number;range?:string}|null;onCancel:()=>void;onStageChange:(stage:Stage)=>void;page:number;totalPages:number;hasPageNarration:boolean;hasNarration:boolean;outdatedAudio:boolean;onAudio:(mode:"page"|"all")=>Promise<void>;canExport:boolean;exportOpen:boolean;onExportExpandedChange:(open:boolean)=>void;exportStart:number;exportEnd:number;exportBatchSize:number;onExportStartChange:(page:number)=>void;onExportEndChange:(page:number)=>void;onExportBatchSizeChange:(size:number)=>void;onRunExport:()=>void;videoVersions:Version[];selectedVideoVersion:string;onVideoVersionChange:(id:string)=>void};
+export default function ProductionToolbar(props:Props){
+  const [panel,setPanel]=useState<"audio"|"versions"|null>(null);
+  function toggle(next:"audio"|"versions"){props.onExportExpandedChange(false);setPanel(current=>current===next?null:next);}
+  const actions=(
+<div className="production-actions">
+        <div className="production-action-anchor"><button type="button" className={panel==="audio"?"active":""} aria-expanded={panel==="audio"} onClick={()=>toggle("audio")}><DesignIcon name="Mic"/>生成配音{props.outdatedAudio&&<i aria-label="有配音需要更新"/>}<CaretDown size={12}/></button>
+          {panel==="audio"&&<section className="production-popover" aria-label="课程配音"><header><div><strong>课程配音</strong></div><button type="button" aria-label="关闭配音工具" onClick={()=>setPanel(null)}><X size={16}/></button></header>{!props.hasNarration&&<p className="production-notice">请先生成口播。</p>}{props.outdatedAudio&&<p className="production-notice">部分口播已变化，请更新配音后再导出。</p>}<button type="button" className="production-option" disabled={props.busy||!props.hasPageNarration} onClick={()=>void props.onAudio("page")}><span>本页配音</span><small>第 {props.page} 页</small></button><button type="button" className="production-option" disabled={props.busy||!props.hasNarration} onClick={()=>void props.onAudio("all")}><span>补齐全课配音</span><small>{props.totalPages} 页课程</small></button></section>}
+        </div>
+        {props.stage!=="成片"&&<div className="production-action-anchor"><button type="button" className={props.exportOpen?"active":""} disabled={!props.canExport} aria-expanded={props.exportOpen} onClick={()=>{setPanel(null);props.onExportExpandedChange(!props.exportOpen);}}><DesignIcon name="Clapperboard"/>导出成片<CaretDown size={12}/></button>
+          {props.exportOpen&&<section className="production-popover" aria-label="导出成片设置"><header><div><strong>导出成片</strong><p>按页码范围分批导出 MP4</p></div><button type="button" aria-label="关闭导出设置" onClick={()=>props.onExportExpandedChange(false)}><X size={16}/></button></header><div className="production-export-fields"><label>起始页<input type="number" min="1" max={props.totalPages} value={props.exportStart} onChange={e=>props.onExportStartChange(Number(e.target.value))}/></label><label>结束页<input type="number" min="1" max={props.totalPages} value={props.exportEnd} onChange={e=>props.onExportEndChange(Number(e.target.value))}/></label><label>每批页数（1–12）<input type="number" min="1" max="12" value={props.exportBatchSize} onChange={e=>props.onExportBatchSizeChange(Number(e.target.value))}/></label></div><button type="button" className="production-all-pages" onClick={()=>{props.onExportStartChange(1);props.onExportEndChange(props.totalPages);}}>选择全部页</button><button type="button" className="production-primary" disabled={props.busy||props.exportStart<1||props.exportEnd>props.totalPages||props.exportStart>props.exportEnd||props.exportBatchSize<1||props.exportBatchSize>12} onClick={props.onRunExport}><FilmSlate size={16}/>请求导出</button></section>}
+        </div>}
+        {props.stage==="成片"&&<div className="production-action-anchor"><button type="button" className={panel==="versions"?"active":""} aria-expanded={panel==="versions"} onClick={()=>toggle("versions")}><Stack size={17}/>成片版本 <span className="production-count">{props.videoVersions.length}</span><CaretDown size={12}/></button>{panel==="versions"&&<section className="production-popover" aria-label="成片版本"><header><div><strong>成片版本</strong></div><button type="button" aria-label="关闭版本列表" onClick={()=>setPanel(null)}><X size={16}/></button></header>{props.videoVersions.length?props.videoVersions.map((version,index)=><button type="button" className={`production-option ${props.selectedVideoVersion===version.id?"selected":""}`} key={version.id} onClick={()=>props.onVideoVersionChange(version.id)}><span>成片 V{props.videoVersions.length-index}<small>第 {version.startPage}–{version.endPage} 页 · {Math.max(1,version.batches.length)} 批</small></span>{props.selectedVideoVersion===version.id&&<Check size={16}/>}</button>):<p className="production-helper">暂无成片，请先导出。</p>}</section>}</div>}
+      </div>
+  );
+  return <section className="production-toolbar" aria-label="课程制作工具">
+    <div className="production-toolbar-row">
+      <nav className="production-stage-tabs" aria-label="课程制作阶段">{(["解析与规划","慕课预览","成片"] as Stage[]).map((stage)=><button type="button" key={stage} className={props.stage===stage?"active":""} aria-current={props.stage===stage?"step":undefined} onClick={()=>props.onStageChange(stage)}>{stage==="解析与规划"?"教案解析":stage}<i className={`artifact-status-dot ${props.artifacts?.find(a=>a.id===({"解析与规划":"analysis","慕课预览":"preview","成片":"final"}[stage]))?.status||"empty"}`} title={({ready:"产物已就绪",partial:"部分完成",outdated:"产物需要更新",empty:"尚未生成"} as Record<string,string>)[props.artifacts?.find(a=>a.id===({"解析与规划":"analysis","慕课预览":"preview","成片":"final"}[stage]))?.status||"empty"]}/></button>)}</nav>
+      {props.actionsTarget ? createPortal(actions,props.actionsTarget) : actions}
+    </div>
+    {props.busy&&<div className="production-runtime" role="status"><SpinnerGap size={17} className="agent-spin"/><strong>{props.busyLabel||"正在处理"}</strong>{props.progress&&<><span>{Math.round(props.progress.percent)}%</span><progress max="100" value={props.progress.percent} aria-label="课程任务进度"/></>}<button type="button" onClick={props.onCancel}><X size={14}/>停止</button></div>}
+  </section>;
+}
