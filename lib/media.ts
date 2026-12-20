@@ -1,30 +1,25 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { loadBackendEnv } from "./env";
+import { synthesizeV3 } from "./tts-v3";
 
 const LOUDNESS_TARGET={integrated:-16,truePeak:-1.5,range:11};
 const MP3_COMPENSATED_TARGET=-15.55;
 type ProcessOutput={stdout:string;stderr:string};
 
-function runWithOutput(command:string,args:string[],cwd?:string){return new Promise<ProcessOutput>((resolve,reject)=>{const p=spawn(command,args,{cwd});let stdout="",stderr="";p.stdout.on("data",data=>stdout+=data);p.stderr.on("data",data=>stderr+=data);p.on("error",reject);p.on("close",code=>code===0?resolve({stdout,stderr}):reject(new Error(stderr.slice(-2400)||`${command} 失败`)));});}
+function runWithOutput(command:string,args:string[],cwd?:string,signal?:AbortSignal){return new Promise<ProcessOutput>((resolve,reject)=>{const p=spawn(command,args,{cwd,detached:!!signal});let stdout="",stderr="",aborted=false;const abort=()=>{aborted=true;try{if(p.pid)process.kill(-p.pid,"SIGTERM");else p.kill("SIGTERM")}catch{p.kill("SIGTERM")}};if(signal?.aborted)abort();else signal?.addEventListener("abort",abort,{once:true});p.stdout.on("data",data=>stdout+=data);p.stderr.on("data",data=>stderr+=data);p.on("error",reject);p.on("close",code=>{signal?.removeEventListener("abort",abort);if(aborted){reject(new Error("操作已取消"));return}if(code===0)resolve({stdout,stderr});else reject(new Error(stderr.slice(-2400)||`${command} 失败`))});});}
 
 export type VoiceOptions={role?:string;speakerId?:string;speechRate?:number;pitchRate?:number;loudnessRate?:number};
-const DEFAULT_ROLE="35至45岁、有经验的大学讲师。普通话清晰，语速约每秒4.8个汉字，语气平静、温和、有教学现场感。不加背景音乐和音效。";
-export async function synthesize(text:string,output:string,direction?:string,options:VoiceOptions={}){
-  const env=loadBackendEnv(); const base=env.VOLCENGINE_AUDIO_BASE_URL, key=env.VOLCENGINE_AUDIO_API_KEY, model=env.VOLCENGINE_AUDIO_MODEL, speaker=options.speakerId?.trim()||env.VOLCENGINE_AUDIO_SPEAKER;
-  if(!base||!key||!model||!speaker) throw new Error("backend.env 中缺少豆包音频配置。");
-  const delivery=direction?.trim().replace(/^<|>$/g,"");
-  const role=`你是一位${options.role?.trim()||DEFAULT_ROLE}。${delivery?`本页演绎要求：${delivery}`:""}演绎要求不是台词，不得朗读。`;
+export async function synthesize(text:string,output:string,_direction?:string,options:VoiceOptions={}){
   let last="未知错误";
   for(let attempt=1;attempt<=3;attempt++){
-    const response=await fetch(base.replace(/\/$/,"")+"/tts/create",{method:"POST",headers:{"Content-Type":"application/json","X-Api-Key":key,"X-Api-Request-Id":randomUUID()},body:JSON.stringify({model,text_prompt:`${role}\n\n台词：【${text}】`,references:[{speaker}],audio_config:{format:"mp3",sample_rate:48000,pitch_rate:1+(options.pitchRate??0)/100,speech_rate:1+(options.speechRate??0)/100,loudness_rate:1+(options.loudnessRate??0)/100},watermark:{}}),signal:AbortSignal.timeout(300000)});
-    const payload=await response.json() as {code?:number;message?:string;audio?:string}; if(response.ok&&payload.audio){const raw=`${output}.source.mp3`;try{await fs.writeFile(raw,Buffer.from(payload.audio,"base64"));return await normalizeAudio(raw,output)}finally{await fs.rm(raw,{force:true})}}last=payload.message||String(response.status);if(attempt<3)await new Promise(r=>setTimeout(r,attempt*1500));
+    const raw=`${output}.source.mp3`;
+    try{await synthesizeV3(text,raw,options);return await normalizeAudio(raw,output)}catch(error){last=error instanceof Error?error.message:String(error)}finally{await fs.rm(raw,{force:true})}
+    if(attempt<3)await new Promise(r=>setTimeout(r,attempt*1500));
   }
-  throw new Error(`音频生成失败：${last}`);
+  throw new Error(`TTS V3 音频生成失败：${last}`);
 }
-export async function run(command:string,args:string[],cwd?:string){return (await runWithOutput(command,args,cwd)).stdout;}
+export async function run(command:string,args:string[],cwd?:string,signal?:AbortSignal){return (await runWithOutput(command,args,cwd,signal)).stdout;}
 export async function probe(file:string){const out=await run("ffprobe",["-v","error","-show_entries","format=duration","-of","default=nw=1:nk=1",file]);return Number(out.trim());}
 async function measureLoudness(input:string){
   const target=`I=${LOUDNESS_TARGET.integrated}:TP=${LOUDNESS_TARGET.truePeak}:LRA=${LOUDNESS_TARGET.range}`,analysis=await runWithOutput("ffmpeg",["-hide_banner","-nostats","-i",input,"-vn","-af",`loudnorm=${target}:print_format=json`,"-f","null","-"]);

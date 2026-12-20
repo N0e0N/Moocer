@@ -33,8 +33,12 @@ export async function parseDeck(filePath:string, ext:string):Promise<Slide[]>{
     return Promise.all(names.map(async(n,i)=>{const xml=await zip.file(n)!.async("string"); const texts=[...xml.matchAll(/<a:t>([\s\S]*?)<\/a:t>/g)].map(m=>m[1].replace(/&amp;/g,"&").replace(/&lt;/g,"<").replace(/&gt;/g,">").trim()).filter(Boolean); return {page:i+1,title:texts[0]||`第 ${i+1} 页`,text:clean(texts.join(" ")),type:texts.join("").length<18?"transition":"static"} as Slide;}));
   }
   if(ext===".pdf"){
-    const pdfjs=await import("pdfjs-dist/legacy/build/pdf.mjs"); const doc=await pdfjs.getDocument({data:new Uint8Array(await fs.readFile(filePath)),useSystemFonts:true}).promise; const slides:Slide[]=[];
-    for(let i=1;i<=doc.numPages;i++){const page=await doc.getPage(i),content=await page.getTextContent(), text=clean(content.items.map(x=>("str" in x?x.str:"")).join(" "));slides.push({page:i,title:text.split(/[。！？]/)[0].slice(0,60)||`第 ${i} 页`,text,type:text.length<18?"transition":"static"});} return slides;
+    const [{stdout:rawText},{stdout:rawInfo}]=await Promise.all([
+      run("pdftotext",["-layout",filePath,"-"],{timeout:120000,maxBuffer:64*1024*1024}),
+      run("pdfinfo",[filePath],{timeout:30000,maxBuffer:1024*1024})
+    ]),pageCount=Number(rawInfo.match(/^Pages:\s+(\d+)/m)?.[1]||0),pageTexts=rawText.split("\f"),slides:Slide[]=[];
+    if(!pageCount)throw new Error("无法读取 PDF 页数。");
+    for(let i=0;i<pageCount;i++){const text=clean(pageTexts[i]||"");slides.push({page:i+1,title:text.split(/[。！？]/)[0].slice(0,60)||`第 ${i+1} 页`,text,type:text.length<18?"transition":"static"});} return slides;
   }
   throw new Error("暂不支持这种课件格式。");
 }
