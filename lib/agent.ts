@@ -21,8 +21,10 @@ const generatedSlide=z.object({
 const schema=z.object({slides:z.array(generatedSlide)});
 const revisionSchema=z.object({narration:z.string()});
 const planSchema=z.object({
+  courseSummary:z.string(),
   courseThesis:z.string(),
-  sections:z.array(z.object({title:z.string(),startPage:z.number(),endPage:z.number(),purpose:z.string(),targetMinutes:z.number()})),
+  sections:z.array(z.object({title:z.string(),startPage:z.number(),endPage:z.number(),purpose:z.string(),keyPoints:z.array(z.string()).min(1).max(4),connectionToNext:z.string(),targetMinutes:z.number()})),
+  keyPages:z.array(z.object({page:z.number(),title:z.string(),reason:z.string()})).min(1).max(6),
   pages:z.array(z.object({page:z.number(),teachingTask:z.enum(["导入","提出问题","展示案例","解释机制","比较","总结","转场"]),learningOutcome:z.string(),visualFocus:z.string(),continuity:z.string(),targetChars:z.number().int().positive()}))
 });
 const round=(value:number)=>Math.round(value*10)/10;
@@ -40,6 +42,12 @@ function speakingCharsPerSecond(project:Project){
   return Math.max(2.4,Math.min(7.2,4.8*(1+speechRate/100)));
 }
 function targetNarrationChars(project:Project){return Math.round(project.targetMinutes*60*speakingCharsPerSecond(project))}
+function intentionText(project:Project,chapterTitle?:string,pages:number[]=[]){
+  const parts=[...(project.intentions?.global||[])];
+  if(chapterTitle)parts.push(...(project.intentions?.chapters?.[chapterTitle]||[]));
+  for(const page of pages)parts.push(...(project.intentions?.pages?.[String(page)]||[]));
+  return parts.length?`${project.style}\n用户补充意图：${parts.join("；")}`:project.style;
+}
 function modelErrorMessage(error:unknown){return error instanceof Error?error.message:String(error)}
 async function invokeWithModelRetry<T>(label:string,directory:string,invoke:()=>Promise<T>,onRetry?:(attempt:number,maxAttempts:number,error:string)=>Promise<void>){
   let lastError:unknown;
@@ -190,6 +198,20 @@ export async function planNarrations(project:Project){
   return voicePlan;
 }
 
+export async function writeNarrationPreviews(project:Project){
+  if(!project.voicePlan)throw new Error("请先完成课程解析与规划。");
+  const requested=(project.voicePlan.keyPages||[]).slice(0,3).map(item=>item.page),fallback=project.voicePlan.sections.slice(0,3).map(section=>section.startPage),pageNumbers=[...new Set(requested.length?requested:fallback)];
+  if(!pageNumbers.length)throw new Error("解析规划中没有可用的重点页。");
+  const projectDirectory=path.dirname(project.outlinePath),allPages=project.slides.map(slide=>pageInput(project,slide)),previewPages=allPages.filter(page=>pageNumbers.includes(page.page));
+  await ensureProjectThumbnails(project);
+  await writeGenerationProgress(projectDirectory,{status:"running",phase:"batching",label:"正在撰写重点页试听口播",percent:35,completedPages:0,totalPages:previewPages.length,range:pageNumbers.join("、")});
+  const model=createModel("narration"),generated=await createNarrationBatch(model,project,project.voicePlan,previewPages,[],targetNarrationChars(project),1,"重点页试听",async()=>writeGenerationProgress(projectDirectory,{status:"running",phase:"oralizing",label:"正在优化重点页的讲述方式",percent:70,completedPages:0,totalPages:previewPages.length,range:pageNumbers.join("、")}));
+  const generatedMap=new Map(generated.map(slide=>[slide.page,slide])),pageOrder=new Map(project.slides.map((slide,index)=>[slide.page,index+1]));
+  const slides=project.slides.map(slide=>{const item=generatedMap.get(slide.page);if(!item)return slide;const voice=voiceScriptPage(item,pageOrder.get(slide.page)??slide.page);return {...slide,...item,narration:item.narration.trim(),audioPrompt:voice.audio_prompt,voiceoverId:pageOrder.get(slide.page)??slide.page,plannedDurationSeconds:lineDuration(item.narration),audioUrl:undefined,audioPath:undefined,durationSeconds:undefined}});
+  await writeGenerationProgress(projectDirectory,{status:"complete",phase:"complete",label:`${generated.length} 段重点页口播已完成`,percent:100,completedPages:generated.length,totalPages:generated.length,range:pageNumbers.join("、")});
+  return {slides,pages:generated.map(item=>item.page)};
+}
+
 export async function writeNarrationChapter(project:Project,sectionIndex:number){
   if(!project.voicePlan)throw new Error("请先生成章节规划。");
   const sections=[...project.voicePlan.sections].sort((a,b)=>a.startPage-b.startPage),section=sections[sectionIndex];
@@ -213,21 +235,25 @@ type PageInput={page:number;title:string;type:Slide["type"];assets:MediaPage["as
 function pageInput(project:Project,slide:Slide):PageInput{const media=project.mediaManifest?.pages.find(page=>page.page===slide.page);return {page:slide.page,title:slide.title,type:slide.type,assets:media?.assets||[],animations:media?.animations||[],watchSeconds:media?.watch_seconds||0}}
 async function createVoicePlan(model:ChatOpenAI,project:Project,outline:string,pages:PageInput[],targetChars:number):Promise<VoicePlan>{
   const voice=project.design?.voice;
-  const systemPrompt=await renderPrompt("course-voice-plan.system.md",{TARGET_MINUTES:project.targetMinutes,TARGET_CHARS:targetChars,AUDIENCE:project.audience,STYLE:project.style,PAGE_COUNT:pages.length,VOICE_ROLE:voice?.role||"系统默认大学讲师",SPEAKER_ID:voice?.speakerId||"系统默认音色",SPEECH_RATE:voice?.speechRate||0,PITCH_RATE:voice?.pitchRate||0,LOUDNESS_RATE:voice?.loudnessRate||0,SPEAKING_CHARS_PER_SECOND:speakingCharsPerSecond(project).toFixed(2)});
-  const userPrompt=await renderPrompt("course-voice-plan.user.md",{OUTLINE:outline,PAGE_COUNT:pages.length});
+  const systemPrompt=await renderPrompt("course-voice-plan.system.md",{TARGET_MINUTES:project.targetMinutes,TARGET_CHARS:targetChars,AUDIENCE:project.audience,STYLE:intentionText(project),PAGE_COUNT:pages.length,VOICE_ROLE:voice?.role||"系统默认大学讲师",SPEAKER_ID:voice?.speakerId||"系统默认音色",SPEECH_RATE:voice?.speechRate||0,PITCH_RATE:voice?.pitchRate||0,LOUDNESS_RATE:voice?.loudnessRate||0,SPEAKING_CHARS_PER_SECOND:speakingCharsPerSecond(project).toFixed(2)});
+  const userPrompt=await renderPrompt("course-voice-plan.user.md",{OUTLINE:outline,PAGES_JSON:JSON.stringify(pages,null,2),PAGE_COUNT:pages.length});
   const directory=path.join(path.dirname(project.outlinePath),"generation-input","plan");await fs.mkdir(directory,{recursive:true});
   await Promise.all([fs.writeFile(path.join(directory,"system-prompt.md"),`${systemPrompt}\n`),fs.writeFile(path.join(directory,"user-prompt.md"),`${userPrompt}\n`)]);
   const planner=model.withStructuredOutput(planSchema,{name:"course_voiceover_plan"});
   const plan=await invokeWithModelRetry("口播规划模型调用",directory,async()=>{
     const candidate=await planner.invoke([{role:"system",content:systemPrompt},{role:"user",content:userPrompt}]);
     const plannedPages=new Set(candidate.pages.map(page=>page.page));if(candidate.pages.length!==pages.length||pages.some(page=>!plannedPages.has(page.page)))throw new Error(`口播规划页数不完整：应为 ${pages.length} 页，实际为 ${candidate.pages.length} 页。`);
-    validateSections(candidate,pages.length);return candidate;
+    validateSections(candidate,pages.length);
+    const validPages=new Set(pages.map(page=>page.page));
+    if(candidate.keyPages.some(item=>!validPages.has(item.page)))throw new Error("重点页中包含超出课件范围的页码。");
+    return candidate;
   },async(attempt,maxAttempts)=>writeGenerationProgress(path.dirname(project.outlinePath),{status:"running",phase:"planning",label:`规划模型响应异常，正在自动重试 ${attempt}/${maxAttempts}`,percent:25,completedPages:project.slides.filter(slide=>slide.narration).length,totalPages:pages.length}));
   await fs.writeFile(path.join(directory,"voice-plan.json"),`${JSON.stringify(plan,null,2)}\n`);return plan;
 }
 async function createNarrationBatch(model:ChatOpenAI,project:Project,voicePlan:VoicePlan,batchPages:PageInput[],previous:z.infer<typeof generatedSlide>[],targetChars:number,batchNumber:number,chapterTitle:string,onDraftReady?:()=>Promise<void>){
   const pageNumbers=batchPages.map(page=>page.page),range=`${pageNumbers[0]}-${pageNumbers.at(-1)}`,planPages=voicePlan.pages.filter(page=>pageNumbers.includes(page.page));
-  const systemPrompt=await renderPrompt("course-voice-script.system.md",{TARGET_MINUTES:project.targetMinutes,TARGET_CHARS:targetChars,AUDIENCE:project.audience,STYLE:project.style,PAGE_SCOPE_RULE:`当前是分批生成。本次只返回第 ${range} 页，共 ${batchPages.length} 页；不得返回批次外页面。`,PAGE_COMPLETENESS_RULE:`只检查本批第 ${range} 页：页码必须与本批输入完全一致，无遗漏、无重复。`});
+  const effectiveStyle=intentionText(project,chapterTitle,pageNumbers);
+  const systemPrompt=await renderPrompt("course-voice-script.system.md",{TARGET_MINUTES:project.targetMinutes,TARGET_CHARS:targetChars,AUDIENCE:project.audience,STYLE:effectiveStyle,PAGE_SCOPE_RULE:`当前是分批生成。本次只返回第 ${range} 页，共 ${batchPages.length} 页；不得返回批次外页面。`,PAGE_COMPLETENESS_RULE:`只检查本批第 ${range} 页：页码必须与本批输入完全一致，无遗漏、无重复。`});
   const previousNarrations=previous.length?previous.map(slide=>`## 第 ${slide.page} 页｜${slide.title}\n${slide.narration}`).join("\n\n"):"这是第一批，前面没有已生成口播。";
   const userPrompt=await renderPrompt("course-voice-batch.user.md",{VOICE_PLAN_JSON:JSON.stringify(voicePlan,null,2),PREVIOUS_NARRATIONS:previousNarrations,CHAPTER_TITLE:chapterTitle,BATCH_RANGE:range,BATCH_PAGES_JSON:JSON.stringify(batchPages.map(page=>({...page,plan:planPages.find(item=>item.page===page.page)})),null,2),BATCH_COUNT:batchPages.length,BATCH_PAGE_NUMBERS:pageNumbers.join("、")});
   const content:Array<{type:"text";text:string}|{type:"image_url";image_url:{url:string;detail:"high"}}>= [{type:"text",text:userPrompt}];
@@ -244,7 +270,7 @@ async function createNarrationBatch(model:ChatOpenAI,project:Project,voicePlan:V
   await fs.writeFile(path.join(directory,"draft-result.json"),`${JSON.stringify({slides:orderedDrafts},null,2)}\n`);
   if(onDraftReady)await onDraftReady();
   const styleReference=await loadCourseStyleReference(project);
-  const oralizeSystemPrompt=await renderPrompt("course-voice-oralize.system.md",{AUDIENCE:project.audience,STYLE:project.style,BATCH_RANGE:range,BATCH_COUNT:batchPages.length});
+  const oralizeSystemPrompt=await renderPrompt("course-voice-oralize.system.md",{AUDIENCE:project.audience,STYLE:effectiveStyle,BATCH_RANGE:range,BATCH_COUNT:batchPages.length});
   const oralizeUserPrompt=await renderPrompt("course-voice-oralize.user.md",{CHAPTER_TITLE:chapterTitle,BATCH_RANGE:range,STYLE_REFERENCE_FILE:styleReference.fileName,STYLE_REFERENCE:styleReference.content,DRAFT_JSON:JSON.stringify({slides:orderedDrafts},null,2),BATCH_PAGE_NUMBERS:pageNumbers.join("、")});
   await Promise.all([
     fs.writeFile(path.join(directory,"oralize-system-prompt.md"),`${oralizeSystemPrompt}\n`),
