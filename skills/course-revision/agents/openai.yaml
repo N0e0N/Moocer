@@ -1,0 +1,4 @@
+interface:
+  display_name: "课程修改"
+  short_description: "识别课程修改范围并生成可确认、可拒绝且可验证的修改提案"
+  default_prompt: "Use $course-revision to interpret, validate, and test a natural-language course modification request."
