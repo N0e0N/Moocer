@@ -6,7 +6,8 @@ export function loadBackendEnv(){
   if(loaded)return process.env; loaded=true;
   const candidates=[
     process.env.BACKEND_ENV_PATH,
-    path.resolve(process.cwd(),".env.local")
+    path.resolve(process.cwd(),".env.local"),
+    path.resolve(process.cwd(),"../backend.env")
   ].filter((file):file is string=>Boolean(file));
   const file=candidates.find(candidate=>fs.existsSync(candidate));
   if(!file)return process.env;

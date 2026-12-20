@@ -61,6 +61,7 @@ npm run dev
 VOLCENGINE_API_KEY=
 VOLCENGINE_BASE_URL=https://ark.cn-beijing.volces.com/api/v3
 VOLCENGINE_LLM_MODEL=
+VOLCENGINE_REVISION_MODEL=doubao-seed-2-1-turbo-260628
 VOLCENGINE_NARRATION_MODEL=
 VOLCENGINE_THINKING=enabled
 
@@ -77,6 +78,7 @@ VOICE_SCRIPT_CASES_DIR=resources/voice-script-cases
 | `VOLCENGINE_API_KEY` | LLM 服务密钥 |
 | `VOLCENGINE_BASE_URL` | OpenAI 兼容接口地址 |
 | `VOLCENGINE_LLM_MODEL` | 课程规划与口播初稿模型 |
+| `VOLCENGINE_REVISION_MODEL` | 课程修改 Agent，必须使用豆包 2.1 Turbo；留空时复用上项 |
 | `VOLCENGINE_NARRATION_MODEL` | 口语化改写与单页优化模型 |
 | `VOLCENGINE_THINKING` | 是否启用模型思考模式 |
 | `VOLCENGINE_AUDIO_API_KEY` | 语音服务密钥 |

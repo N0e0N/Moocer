@@ -6,8 +6,21 @@ export type MediaManifest = { version:number;source:string;generated_at:string;p
 export type VoiceScriptPage = { page:number;title:string;teachingTask:string;audio_prompt:string };
 export type VoiceScript = { doubao_role_setting:string;pages:VoiceScriptPage[];generation_batches:Array<{batch:number;range:string;batch_timeline:string}>;timeline:Array<{type:"voice";page:number;audio_prompt:string}> };
 export type PlaybackPlan = { events:Array<{type:"page_flip"|"visual_hold";page:number;planned_at_seconds?:number;seconds?:number}> };
-export type VoicePlan = { courseThesis:string;manuscript?:string;sections:Array<{title:string;startPage:number;endPage:number;purpose:string;targetMinutes:number}>;pages:Array<{page:number;teachingTask:"导入"|"提出问题"|"展示案例"|"解释机制"|"比较"|"总结"|"转场";learningOutcome:string;visualFocus:string;continuity:string;targetChars:number}> };
+export type VoicePlan = {
+  courseSummary?:string;
+  courseThesis:string;
+  manuscript?:string;
+  sections:Array<{title:string;startPage:number;endPage:number;purpose:string;keyPoints?:string[];connectionToNext?:string;targetMinutes:number}>;
+  keyPages?:Array<{page:number;title:string;reason:string}>;
+  pages:Array<{page:number;teachingTask:"导入"|"提出问题"|"展示案例"|"解释机制"|"比较"|"总结"|"转场";learningOutcome:string;visualFocus:string;continuity:string;targetChars:number}>;
+};
 export type CourseDesignVoice = { role:string; speakerId?:string; speechRate:number; pitchRate:number; loudnessRate:number };
 export type CourseDesign = { voice:CourseDesignVoice; style:string; preview:Record<string,string>; updatedAt:string };
-export type VideoVersion = { id:string; url:string; path?:string; createdAt:string; startPage:number; endPage:number; durationSeconds:number };
-export type Project = { id:string; title:string; sourceType:string; sourcePath:string; sourceFile?:string; outlinePath:string; status:string; audience:string; targetMinutes:number; style:string; createdAt:string; slides:Slide[]; mediaManifest?:MediaManifest; voicePlan?:VoicePlan; voiceScript?:VoiceScript; playbackPlan?:PlaybackPlan; design?:CourseDesign; videoUrl?:string; videoPath?:string; videoVersions?:VideoVersion[]; error?:string };
+export type CourseIntentions = { global:string[]; chapters:Record<string,string[]>; pages:Record<string,string[]> };
+export type VideoBatchFile = { id:string; url:string; path?:string; batch:number; startPage:number; endPage:number; durationSeconds:number };
+export type VideoVersion = { id:string; createdAt:string; startPage:number; endPage:number; durationSeconds:number; batchSize:number; concurrency:number; batches:VideoBatchFile[]; url?:string; path?:string; version?:number; analysisStateId?:string; previewStateId?:string };
+export type CourseStateStage="解析与规划"|"慕课预览"|"成片";
+export type CourseState = { id:string; title:string; stage:CourseStateStage; scope:string; description:string; createdAt:string; status:"complete"|"pending"|"processing"; affectedPages:number[]; model?:string; videoVersionId?:string; version?:number; parentStateId?:string; analysisStateId?:string; previewStateId?:string; snapshotFile?:string };
+export type RevisionPage = { page:number; teachingTask:VoicePlan["pages"][number]["teachingTask"]; learningOutcome:string; visualFocus:string; continuity:string; recordingDirection:string; plannedDurationSeconds:number; narration:string|null };
+export type PendingRevision = { id:string; stage:Exclude<CourseStateStage,"成片">; scope:string; instruction:string; summary:string; approach?:string; affectedPages:number[]; pages:RevisionPage[]; model:string; createdAt:string };
+export type Project = { id:string; title:string; sourceType:string; sourcePath:string; sourceFile?:string; outlinePath:string; status:string; audience:string; targetMinutes:number; style:string; createdAt:string; slides:Slide[]; intentions?:CourseIntentions; mediaManifest?:MediaManifest; voicePlan?:VoicePlan; voiceScript?:VoiceScript; playbackPlan?:PlaybackPlan; design?:CourseDesign; videoUrl?:string; videoPath?:string; videoVersions?:VideoVersion[]; courseStates?:CourseState[]; pendingRevision?:PendingRevision; error?:string };
